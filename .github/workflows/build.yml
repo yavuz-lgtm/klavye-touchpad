@@ -69,8 +69,8 @@ jobs:
                   applicationId 'com.example.keyboardtouchpad'
                   minSdk 26
                   targetSdk 34
-                  versionCode 1
-                  versionName '1.0'
+                  versionCode 2
+                  versionName '2.0'
               }
 
               compileOptions {
@@ -87,7 +87,7 @@ jobs:
           cat << 'EOF' > app/src/main/res/values/strings.xml
           <resources>
               <string name="app_name">Klavye Touchpad</string>
-              <string name="service_desc">Klavye yanında dokunmatik yüzey ve fare imleci sağlar.</string>
+              <string name="service_desc">Gerçek mouse oku, iki parmakla kaydırma ve sürükleme destekli dokunmatik yüzey.</string>
           </resources>
           EOF
 
@@ -148,7 +148,10 @@ jobs:
 
           import android.accessibilityservice.AccessibilityService
           import android.accessibilityservice.GestureDescription
+          import android.content.Context
+          import android.graphics.Canvas
           import android.graphics.Color
+          import android.graphics.Paint
           import android.graphics.Path
           import android.graphics.PixelFormat
           import android.graphics.drawable.GradientDrawable
@@ -157,18 +160,30 @@ jobs:
           import android.view.View
           import android.view.WindowManager
           import android.view.accessibility.AccessibilityEvent
+          import android.widget.LinearLayout
+          import android.widget.TextView
+          import kotlin.math.abs
           import kotlin.math.hypot
 
           class TouchpadAccessibilityService : AccessibilityService() {
 
               private lateinit var windowManager: WindowManager
-              private lateinit var cursorView: View
+              private lateinit var cursorView: MouseArrowView
               private lateinit var cursorParams: WindowManager.LayoutParams
-              private lateinit var touchpadView: View
+              private lateinit var panelContainer: LinearLayout
+              private lateinit var panelParams: WindowManager.LayoutParams
+              private lateinit var touchpadArea: View
+              private lateinit var bottomBar: LinearLayout
+              private lateinit var dragBtn: TextView
 
               private var cursorX = 500f
               private var cursorY = 500f
-              private val sensitivity = 2.2f
+              private val sensitivity = 2.0f
+
+              private var isMinimized = false
+              private var isDragLocked = false
+              private var dragStartX = 0f
+              private var dragStartY = 0f
 
               override fun onServiceConnected() {
                   super.onServiceConnected()
@@ -178,20 +193,15 @@ jobs:
                   cursorY = metrics.heightPixels / 2f
 
                   setupCursor()
-                  setupTouchpad(metrics.widthPixels, metrics.heightPixels)
+                  setupTouchpadPanel(metrics.widthPixels, metrics.heightPixels)
               }
 
-              private fun setupCursor() {
-                  cursorView = View(this).apply {
-                      background = GradientDrawable().apply {
-                          shape = GradientDrawable.OVAL
-                          setColor(Color.parseColor("#CC1A73E8"))
-                          setStroke(4, Color.WHITE)
-                      }
-                  }
+              private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
+              private fun setupCursor() {
+                  cursorView = MouseArrowView(this)
                   cursorParams = WindowManager.LayoutParams(
-                      36, 36,
+                      dp(28), dp(28),
                       WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                       WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                           WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
@@ -202,102 +212,39 @@ jobs:
                       x = cursorX.toInt()
                       y = cursorY.toInt()
                   }
-
                   windowManager.addView(cursorView, cursorParams)
               }
 
-              private fun setupTouchpad(screenW: Int, screenH: Int) {
-                  val density = resources.displayMetrics.density
-                  val padWidth = (150 * density).toInt()
-                  val padHeight = (200 * density).toInt()
-
-                  touchpadView = View(this).apply {
+              private fun setupTouchpadPanel(screenW: Int, screenH: Int) {
+                  panelContainer = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
                       background = GradientDrawable().apply {
-                          cornerRadius = 24 * density
-                          setColor(Color.parseColor("#88222222"))
-                          setStroke(3, Color.parseColor("#AAFFFFFF"))
+                          cornerRadius = dp(18).toFloat()
+                          setColor(Color.parseColor("#CC1E1E1E"))
+                          setStroke(dp(1), Color.parseColor("#88FFFFFF"))
                       }
+                      setPadding(dp(6), dp(6), dp(6), dp(6))
                   }
 
-                  val padParams = WindowManager.LayoutParams(
-                      padWidth, padHeight,
-                      WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-                      PixelFormat.TRANSLUCENT
-                  ).apply {
-                      gravity = Gravity.BOTTOM or Gravity.END
-                      x = (12 * density).toInt()
-                      y = (24 * density).toInt()
+                  // Üst Bar: Taşıma tutamacı ve Küçültme butonu
+                  val topBar = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                      layoutParams = LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT,
+                          dp(28)
+                      )
                   }
 
-                  var lastX = 0f
-                  var lastY = 0f
-                  var downX = 0f
-                  var downY = 0f
-                  var downTime = 0L
-
-                  touchpadView.setOnTouchListener { _, event ->
-                      when (event.action) {
-                          MotionEvent.ACTION_DOWN -> {
-                              lastX = event.rawX
-                              lastY = event.rawY
-                              downX = event.rawX
-                              downY = event.rawY
-                              downTime = System.currentTimeMillis()
-                              true
-                          }
-                          MotionEvent.ACTION_MOVE -> {
-                              val dx = (event.rawX - lastX) * sensitivity
-                              val dy = (event.rawY - lastY) * sensitivity
-                              lastX = event.rawX
-                              lastY = event.rawY
-
-                              cursorX = (cursorX + dx).coerceIn(0f, screenW.toFloat())
-                              cursorY = (cursorY + dy).coerceIn(0f, screenH.toFloat())
-
-                              cursorParams.x = cursorX.toInt()
-                              cursorParams.y = cursorY.toInt()
-                              windowManager.updateViewLayout(cursorView, cursorParams)
-                              true
-                          }
-                          MotionEvent.ACTION_UP -> {
-                              val moved = hypot((event.rawX - downX).toDouble(), (event.rawY - downY).toDouble())
-                              val duration = System.currentTimeMillis() - downTime
-                              if (moved < 20 && duration < 250) {
-                                  performClickAt(cursorX, cursorY)
-                              }
-                              true
-                          }
-                          else -> false
-                      }
+                  val dragHandle = TextView(this).apply {
+                      text = "⠿ Mouse"
+                      textSize = 11f
+                      setTextColor(Color.parseColor("#CCFFFFFF"))
+                      gravity = Gravity.CENTER_VERTICAL
+                      setPadding(dp(6), 0, 0, 0)
+                      layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
                   }
 
-                  windowManager.addView(touchpadView, padParams)
-              }
-
-              private fun performClickAt(x: Float, y: Float) {
-                  val path = Path().apply { moveTo(x, y) }
-                  val stroke = GestureDescription.StrokeDescription(path, 0, 50)
-                  val gesture = GestureDescription.Builder().addStroke(stroke).build()
-                  dispatchGesture(gesture, null, null)
-              }
-
-              override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
-              override fun onInterrupt() {}
-
-              override fun onDestroy() {
-                  super.onDestroy()
-                  if (::cursorView.isInitialized) windowManager.removeView(cursorView)
-                  if (::touchpadView.isInitialized) windowManager.removeView(touchpadView)
-              }
-          }
-          EOF
-
-      - name: Build Debug APK
-        run: gradle assembleDebug
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: KlavyeTouchpad-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+                  val minBtn = TextView(this).apply {
+                      text = "—"
+                      
