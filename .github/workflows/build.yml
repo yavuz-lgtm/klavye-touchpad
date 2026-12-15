@@ -69,8 +69,8 @@ jobs:
                   applicationId 'com.example.keyboardtouchpad'
                   minSdk 26
                   targetSdk 34
-                  versionCode 2
-                  versionName '2.0'
+                  versionCode 3
+                  versionName '3.0'
               }
 
               compileOptions {
@@ -87,7 +87,7 @@ jobs:
           cat << 'EOF' > app/src/main/res/values/strings.xml
           <resources>
               <string name="app_name">Klavye Touchpad</string>
-              <string name="service_desc">Gerçek mouse oku, iki parmakla kaydırma ve sürükleme destekli dokunmatik yüzey.</string>
+              <string name="service_desc">Samsung One UI tarzı, Chrome uyumlu dokunmatik yüzey ve fare imleci.</string>
           </resources>
           EOF
 
@@ -168,17 +168,17 @@ jobs:
           class TouchpadAccessibilityService : AccessibilityService() {
 
               private lateinit var windowManager: WindowManager
-              private lateinit var cursorView: MouseArrowView
+              private lateinit var cursorView: SamsungCursorView
               private lateinit var cursorParams: WindowManager.LayoutParams
               private lateinit var panelContainer: LinearLayout
               private lateinit var panelParams: WindowManager.LayoutParams
-              private lateinit var touchpadArea: View
+              private lateinit var middleRow: LinearLayout
               private lateinit var bottomBar: LinearLayout
               private lateinit var dragBtn: TextView
 
               private var cursorX = 500f
               private var cursorY = 500f
-              private val sensitivity = 2.0f
+              private val sensitivity = 2.1f
 
               private var isMinimized = false
               private var isDragLocked = false
@@ -193,15 +193,15 @@ jobs:
                   cursorY = metrics.heightPixels / 2f
 
                   setupCursor()
-                  setupTouchpadPanel(metrics.widthPixels, metrics.heightPixels)
+                  setupSamsungTouchpad(metrics.widthPixels, metrics.heightPixels)
               }
 
               private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
               private fun setupCursor() {
-                  cursorView = MouseArrowView(this)
+                  cursorView = SamsungCursorView(this)
                   cursorParams = WindowManager.LayoutParams(
-                      dp(28), dp(28),
+                      dp(26), dp(26),
                       WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                       WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                           WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
@@ -215,18 +215,18 @@ jobs:
                   windowManager.addView(cursorView, cursorParams)
               }
 
-              private fun setupTouchpadPanel(screenW: Int, screenH: Int) {
+              private fun setupSamsungTouchpad(screenW: Int, screenH: Int) {
                   panelContainer = LinearLayout(this).apply {
                       orientation = LinearLayout.VERTICAL
                       background = GradientDrawable().apply {
-                          cornerRadius = dp(18).toFloat()
-                          setColor(Color.parseColor("#CC1E1E1E"))
-                          setStroke(dp(1), Color.parseColor("#88FFFFFF"))
+                          cornerRadius = dp(24).toFloat()
+                          setColor(Color.parseColor("#E61C1C1E"))
+                          setStroke(dp(1), Color.parseColor("#33FFFFFF"))
                       }
-                      setPadding(dp(6), dp(6), dp(6), dp(6))
+                      setPadding(dp(8), dp(6), dp(8), dp(8))
                   }
 
-                  // Üst Bar: Taşıma tutamacı ve Küçültme butonu
+                  // One UI Üst Tutamaç Barı
                   val topBar = LinearLayout(this).apply {
                       orientation = LinearLayout.HORIZONTAL
                       gravity = Gravity.CENTER_VERTICAL
@@ -236,64 +236,90 @@ jobs:
                       )
                   }
 
-                  val dragHandle = TextView(this).apply {
-                      text = "⠿ Mouse"
-                      textSize = 11f
-                      setTextColor(Color.parseColor("#CCFFFFFF"))
-                      gravity = Gravity.CENTER_VERTICAL
-                      setPadding(dp(6), 0, 0, 0)
+                  val dragZone = LinearLayout(this).apply {
+                      gravity = Gravity.CENTER
                       layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
                   }
 
+                  val pillHandle = View(this).apply {
+                      layoutParams = LinearLayout.LayoutParams(dp(42), dp(4))
+                      background = GradientDrawable().apply {
+                          cornerRadius = dp(4).toFloat()
+                          setColor(Color.parseColor("#88FFFFFF"))
+                      }
+                  }
+                  dragZone.addView(pillHandle)
+
                   val minBtn = TextView(this).apply {
                       text = "—"
-                      textSize = 13f
-                      setTextColor(Color.WHITE)
+                      textSize = 12f
+                      setTextColor(Color.parseColor("#DDFFFFFF"))
                       gravity = Gravity.CENTER
-                      layoutParams = LinearLayout.LayoutParams(dp(32), dp(26))
+                      layoutParams = LinearLayout.LayoutParams(dp(28), dp(24))
                       background = GradientDrawable().apply {
-                          cornerRadius = dp(8).toFloat()
-                          setColor(Color.parseColor("#44FFFFFF"))
+                          cornerRadius = dp(12).toFloat()
+                          setColor(Color.parseColor("#22FFFFFF"))
                       }
                       setOnClickListener {
                           isMinimized = !isMinimized
                           if (isMinimized) {
-                              touchpadArea.visibility = View.GONE
+                              middleRow.visibility = View.GONE
                               bottomBar.visibility = View.GONE
-                              text = "🖱"
-                              panelParams.width = dp(100)
-                              panelParams.height = WindowManager.LayoutParams.WRAP_CONTENT
+                              text = "⤢"
+                              panelParams.width = dp(86)
                           } else {
-                              touchpadArea.visibility = View.VISIBLE
+                              middleRow.visibility = View.VISIBLE
                               bottomBar.visibility = View.VISIBLE
                               text = "—"
-                              panelParams.width = dp(175)
-                              panelParams.height = WindowManager.LayoutParams.WRAP_CONTENT
+                              panelParams.width = dp(200)
                           }
                           windowManager.updateViewLayout(panelContainer, panelParams)
                       }
                   }
 
-                  topBar.addView(dragHandle)
+                  topBar.addView(dragZone)
                   topBar.addView(minBtn)
 
-                  // Dokunmatik Yüzey Alanı
-                  touchpadArea = View(this).apply {
+                  // Orta Satır: Ana Touchpad + Sağda Tek Parmak Kaydırma Şeridi
+                  middleRow = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
                       layoutParams = LinearLayout.LayoutParams(
                           LinearLayout.LayoutParams.MATCH_PARENT,
-                          dp(155)
+                          dp(148)
                       ).apply {
                           topMargin = dp(4)
                           bottomMargin = dp(6)
                       }
+                  }
+
+                  val touchpadArea = View(this).apply {
+                      layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
+                          rightMargin = dp(5)
+                      }
                       background = GradientDrawable().apply {
-                          cornerRadius = dp(12).toFloat()
-                          setColor(Color.parseColor("#55000000"))
-                          setStroke(dp(1), Color.parseColor("#44FFFFFF"))
+                          cornerRadius = dp(16).toFloat()
+                          setColor(Color.parseColor("#FF2C2C2E"))
+                          setStroke(dp(1), Color.parseColor("#22FFFFFF"))
                       }
                   }
 
-                  // Alt Butonlar: Sol Tık, Sağ Tık, Sürükle, Geri
+                  val scrollStrip = TextView(this).apply {
+                      text = "▲\n\n•\n\n▼"
+                      textSize = 9f
+                      setTextColor(Color.parseColor("#77FFFFFF"))
+                      gravity = Gravity.CENTER
+                      layoutParams = LinearLayout.LayoutParams(dp(26), LinearLayout.LayoutParams.MATCH_PARENT)
+                      background = GradientDrawable().apply {
+                          cornerRadius = dp(13).toFloat()
+                          setColor(Color.parseColor("#FF252527"))
+                          setStroke(dp(1), Color.parseColor("#22FFFFFF"))
+                      }
+                  }
+
+                  middleRow.addView(touchpadArea)
+                  middleRow.addView(scrollStrip)
+
+                  // Alt Bar: Chrome Odaklı One UI Butonları
                   bottomBar = LinearLayout(this).apply {
                       orientation = LinearLayout.HORIZONTAL
                       layoutParams = LinearLayout.LayoutParams(
@@ -302,34 +328,34 @@ jobs:
                       )
                   }
 
-                  val leftClickBtn = createMiniButton("Sol") {
+                  val leftClickBtn = createOneUiButton("Sol") {
                       performClickAt(cursorX, cursorY)
                   }
 
-                  val rightClickBtn = createMiniButton("Uzun") {
+                  val rightClickBtn = createOneUiButton("Sağ") {
                       performLongPressAt(cursorX, cursorY)
                   }
 
-                  dragBtn = createMiniButton("Sürük") {
+                  dragBtn = createOneUiButton("Seç") {
                       if (!isDragLocked) {
                           isDragLocked = true
                           dragStartX = cursorX
                           dragStartY = cursorY
                           dragBtn.background = GradientDrawable().apply {
-                              cornerRadius = dp(8).toFloat()
-                              setColor(Color.parseColor("#CC1A73E8"))
+                              cornerRadius = dp(12).toFloat()
+                              setColor(Color.parseColor("#FF0381FE"))
                           }
                       } else {
                           isDragLocked = false
                           dragBtn.background = GradientDrawable().apply {
-                              cornerRadius = dp(8).toFloat()
-                              setColor(Color.parseColor("#33FFFFFF"))
+                              cornerRadius = dp(12).toFloat()
+                              setColor(Color.parseColor("#FF2C2C2E"))
                           }
                           performSwipe(dragStartX, dragStartY, cursorX, cursorY, 350L)
                       }
                   }
 
-                  val backBtn = createMiniButton("Geri") {
+                  val backBtn = createOneUiButton("Geri") {
                       performGlobalAction(GLOBAL_ACTION_BACK)
                   }
 
@@ -339,28 +365,28 @@ jobs:
                   bottomBar.addView(backBtn)
 
                   panelContainer.addView(topBar)
-                  panelContainer.addView(touchpadArea)
+                  panelContainer.addView(middleRow)
                   panelContainer.addView(bottomBar)
 
                   panelParams = WindowManager.LayoutParams(
-                      dp(175),
+                      dp(200),
                       WindowManager.LayoutParams.WRAP_CONTENT,
                       WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                       WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                       PixelFormat.TRANSLUCENT
                   ).apply {
                       gravity = Gravity.TOP or Gravity.START
-                      x = screenW - dp(190)
-                      y = screenH - dp(280)
+                      x = screenW - dp(212)
+                      y = screenH - dp(270)
                   }
 
-                  // Üst tutamaçtan paneli sürükleyerek taşıma
+                  // Paneli Üst Çubuktan Sürükleme
                   var initPanelX = 0
                   var initPanelY = 0
                   var initTouchX = 0f
                   var initTouchY = 0f
 
-                  dragHandle.setOnTouchListener { _, event ->
+                  dragZone.setOnTouchListener { _, event ->
                       when (event.action) {
                           MotionEvent.ACTION_DOWN -> {
                               initPanelX = panelParams.x
@@ -379,13 +405,36 @@ jobs:
                       }
                   }
 
-                  // Touchpad dokunma, imleç hareketi ve iki parmakla kaydırma
+                  // Sağ Kenar Tek Parmak Kaydırma Şeridi (Chrome için)
+                  var stripLastY = 0f
+                  scrollStrip.setOnTouchListener { _, event ->
+                      when (event.action) {
+                          MotionEvent.ACTION_DOWN -> {
+                              stripLastY = event.y
+                              true
+                          }
+                          MotionEvent.ACTION_MOVE -> {
+                              val diffY = event.y - stripLastY
+                              if (abs(diffY) > dp(18)) {
+                                  val scrollDist = if (diffY > 0) dp(200).toFloat() else -dp(200).toFloat()
+                                  val targetY = (cursorY + scrollDist).coerceIn(20f, screenH - 20f)
+                                  performSwipe(cursorX, cursorY, cursorX, targetY, 150L)
+                                  stripLastY = event.y
+                              }
+                              true
+                          }
+                          else -> true
+                      }
+                  }
+
+                  // Ana Touchpad: İmleç, Tıklama ve İki Parmakla Dikey/Yatay Kaydırma
                   var lastX = 0f
                   var lastY = 0f
                   var downX = 0f
                   var downY = 0f
                   var downTime = 0L
                   var isTwoFinger = false
+                  var twoFingerStartX = 0f
                   var twoFingerStartY = 0f
 
                   touchpadArea.setOnTouchListener { _, event ->
@@ -402,19 +451,30 @@ jobs:
                           MotionEvent.ACTION_POINTER_DOWN -> {
                               if (event.pointerCount == 2) {
                                   isTwoFinger = true
+                                  twoFingerStartX = (event.getX(0) + event.getX(1)) / 2f
                                   twoFingerStartY = (event.getY(0) + event.getY(1)) / 2f
                               }
                               true
                           }
                           MotionEvent.ACTION_MOVE -> {
                               if (isTwoFinger && event.pointerCount >= 2) {
-                                  val currentAvgY = (event.getY(0) + event.getY(1)) / 2f
-                                  val diffY = currentAvgY - twoFingerStartY
-                                  if (abs(diffY) > dp(24)) {
-                                      val scrollAmount = if (diffY > 0) dp(180).toFloat() else -dp(180).toFloat()
-                                      val targetY = (cursorY + scrollAmount).coerceIn(10f, screenH - 10f)
-                                      performSwipe(cursorX, cursorY, cursorX, targetY, 160L)
-                                      twoFingerStartY = currentAvgY
+                                  val avgX = (event.getX(0) + event.getX(1)) / 2f
+                                  val avgY = (event.getY(0) + event.getY(1)) / 2f
+                                  val diffX = avgX - twoFingerStartX
+                                  val diffY = avgY - twoFingerStartY
+
+                                  if (abs(diffY) > dp(22) || abs(diffX) > dp(22)) {
+                                      if (abs(diffY) >= abs(diffX)) {
+                                          val dy = if (diffY > 0) dp(200).toFloat() else -dp(200).toFloat()
+                                          val ty = (cursorY + dy).coerceIn(20f, screenH - 20f)
+                                          performSwipe(cursorX, cursorY, cursorX, ty, 150L)
+                                      } else {
+                                          val dx = if (diffX > 0) dp(180).toFloat() else -dp(180).toFloat()
+                                          val tx = (cursorX + dx).coerceIn(20f, screenW - 20f)
+                                          performSwipe(cursorX, cursorY, tx, cursorY, 150L)
+                                      }
+                                      twoFingerStartX = avgX
+                                      twoFingerStartY = avgY
                                   }
                               } else if (!isTwoFinger) {
                                   val dx = (event.x - lastX) * sensitivity
@@ -435,7 +495,7 @@ jobs:
                               if (!isTwoFinger) {
                                   val moved = hypot((event.x - downX).toDouble(), (event.y - downY).toDouble())
                                   val duration = System.currentTimeMillis() - downTime
-                                  if (moved < dp(10) && duration < 250) {
+                                  if (moved < dp(10) && duration < 240) {
                                       performClickAt(cursorX, cursorY)
                                   }
                               }
@@ -449,18 +509,18 @@ jobs:
                   windowManager.addView(panelContainer, panelParams)
               }
 
-              private fun createMiniButton(label: String, onClick: () -> Unit): TextView {
+              private fun createOneUiButton(label: String, onClick: () -> Unit): TextView {
                   return TextView(this).apply {
                       text = label
-                      textSize = 10f
-                      setTextColor(Color.WHITE)
+                      textSize = 11f
+                      setTextColor(Color.parseColor("#EEFFFFFF"))
                       gravity = Gravity.CENTER
                       layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f).apply {
                           setMargins(dp(2), 0, dp(2), 0)
                       }
                       background = GradientDrawable().apply {
-                          cornerRadius = dp(8).toFloat()
-                          setColor(Color.parseColor("#33FFFFFF"))
+                          cornerRadius = dp(12).toFloat()
+                          setColor(Color.parseColor("#FF2C2C2E"))
                       }
                       setOnClickListener { onClick() }
                   }
@@ -468,13 +528,13 @@ jobs:
 
               private fun performClickAt(x: Float, y: Float) {
                   val path = Path().apply { moveTo(x, y) }
-                  val stroke = GestureDescription.StrokeDescription(path, 0, 40)
+                  val stroke = GestureDescription.StrokeDescription(path, 0, 35)
                   dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
               }
 
               private fun performLongPressAt(x: Float, y: Float) {
                   val path = Path().apply { moveTo(x, y) }
-                  val stroke = GestureDescription.StrokeDescription(path, 0, 600)
+                  val stroke = GestureDescription.StrokeDescription(path, 0, 580)
                   dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
               }
 
@@ -496,15 +556,15 @@ jobs:
                   if (::panelContainer.isInitialized) windowManager.removeView(panelContainer)
               }
 
-              class MouseArrowView(context: Context) : View(context) {
+              class SamsungCursorView(context: Context) : View(context) {
                   private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                      color = Color.BLACK
+                      color = Color.parseColor("#FF111111")
                       style = Paint.Style.FILL
                   }
                   private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                       color = Color.WHITE
                       style = Paint.Style.STROKE
-                      strokeWidth = 3.5f
+                      strokeWidth = 3.2f
                       strokeJoin = Paint.Join.ROUND
                   }
                   private val arrowPath = Path()
@@ -515,12 +575,12 @@ jobs:
                       val h = height.toFloat()
                       arrowPath.reset()
                       arrowPath.moveTo(2f, 2f)
-                      arrowPath.lineTo(2f, h * 0.82f)
-                      arrowPath.lineTo(w * 0.28f, h * 0.62f)
-                      arrowPath.lineTo(w * 0.48f, h * 0.94f)
-                      arrowPath.lineTo(w * 0.62f, h * 0.87f)
-                      arrowPath.lineTo(w * 0.42f, h * 0.55f)
-                      arrowPath.lineTo(w * 0.74f, h * 0.55f)
+                      arrowPath.lineTo(2f, h * 0.80f)
+                      arrowPath.lineTo(w * 0.27f, h * 0.60f)
+                      arrowPath.lineTo(w * 0.45f, h * 0.92f)
+                      arrowPath.lineTo(w * 0.58f, h * 0.86f)
+                      arrowPath.lineTo(w * 0.40f, h * 0.54f)
+                      arrowPath.lineTo(w * 0.72f, h * 0.54f)
                       arrowPath.close()
 
                       canvas.drawPath(arrowPath, fillPaint)
